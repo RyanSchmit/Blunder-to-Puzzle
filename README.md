@@ -59,7 +59,8 @@ python -m blunder_trainer serve
 ```
 
 Then open <http://localhost:5001> and press "Start training". Drag a piece, or click it and
-then its target square. After each answer, press `n` for the next puzzle. The board library
+then its target square. After each answer, press `n` for the next puzzle or `r` to retry
+the same one. Retries aren't recorded, so they don't change your accuracy or schedule. The board library
 loads from a CDN, so you need to be online.
 
 The default port is 5001 because macOS uses 5000 for AirPlay Receiver. Use `--port` to

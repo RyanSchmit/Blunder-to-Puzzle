@@ -85,9 +85,12 @@ def create_app(db_path: Path) -> Flask:
             return jsonify(error="That is not a legal move here."), 400
 
         correct = is_correct(puzzle["fen"], move, puzzle["best_move"])
-        now = int(time.time())
-        box, due_at = srs.schedule(puzzle["box"], puzzle["due_at"], correct, now)
-        db.record_attempt(conn(), puzzle_id, move, correct, now, box, due_at)
+        # A retry comes right after seeing the answer, so it says nothing about
+        # whether I know the puzzle. Grade it, but keep it out of my stats.
+        if body.get("retry") is not True:
+            now = int(time.time())
+            box, due_at = srs.schedule(puzzle["box"], puzzle["due_at"], correct, now)
+            db.record_attempt(conn(), puzzle_id, move, correct, now, box, due_at)
         return jsonify(
             correct=correct, best_move=puzzle["best_move"], played_move=puzzle["played_move"]
         )

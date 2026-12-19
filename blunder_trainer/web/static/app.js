@@ -10,6 +10,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let puzzle;
 let board;
+let round = 0; // goes up with each retry; 0 is the attempt that counts
 
 // Every legal move as { e2: ["e3", "e4"], ... }, the format chessground wants.
 function legalMoves(chess) {
@@ -67,6 +68,22 @@ function choosePromotion() {
   });
 }
 
+function ask() {
+  say(`Find the best move for ${puzzle.my_color === "white" ? "White" : "Black"}`);
+}
+
+// Start the same puzzle over. The server doesn't record retries.
+function retry() {
+  if ($("review").hidden) return; // not answered yet
+  round += 1;
+  $("review").hidden = true;
+  $("board").classList.remove("right", "wrong");
+  board.setAutoShapes([]);
+  resetBoard();
+  ask();
+  $("message").textContent = "Retries don't count toward your stats.";
+}
+
 async function onMove(from, to) {
   board.set({ movable: { color: undefined } }); // one answer per puzzle
   const options = new Chess(puzzle.fen).moves({ verbose: true });
@@ -79,7 +96,7 @@ async function onMove(from, to) {
     const response = await fetch(`${page.dataset.api}/attempt`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ move }),
+      body: JSON.stringify({ move, retry: round > 0 }),
     });
     if (!response.ok) throw new Error(response.status);
     result = await response.json();
@@ -102,9 +119,12 @@ async function showResult(move, { correct, best_move: best, played_move: played 
   showReview(best, played);
 
   if (!correct) {
+    const shown = round;
     await pause(700);
+    if (round !== shown) return; // I already pressed Retry
     board.set({ fen: puzzle.fen, lastMove: undefined, check: false });
     await pause(400);
+    if (round !== shown) return;
     showMove(best);
     board.setAutoShapes([
       { orig: played.slice(0, 2), dest: played.slice(2, 4), brush: "red" },
@@ -114,6 +134,7 @@ async function showResult(move, { correct, best_move: best, played_move: played 
 }
 
 function showReview(best, played) {
+  $("moves").replaceChildren(); // clear the rows from before a retry
   const rows = [["Best move", best, "best"], ["In the game", played, "played"]];
   for (const [label, uci, name] of rows) {
     const term = document.createElement("dt");
@@ -130,10 +151,11 @@ function showReview(best, played) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-    location.href = page.dataset.next;
-  }
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === "n") location.href = page.dataset.next;
+  if (event.key === "r") retry();
 });
+$("retry").addEventListener("click", retry);
 
 async function start() {
   const response = await fetch(page.dataset.api);
@@ -145,7 +167,7 @@ async function start() {
     premovable: { enabled: false },
   });
   resetBoard();
-  say(`Find the best move for ${puzzle.my_color === "white" ? "White" : "Black"}`);
+  ask();
 }
 
 start().catch(() => say("Could not load this puzzle", "Reload the page to try again."));

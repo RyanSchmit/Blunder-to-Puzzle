@@ -69,6 +69,18 @@ def test_attempt_is_graded_logged_and_scheduled(client, conn, move, correct, box
     assert row["due_at"] > time.time()
 
 
+def test_retry_is_graded_but_not_recorded(client, conn):
+    puzzle_id = add_puzzle(conn)
+    url = f"/api/puzzle/{puzzle_id}/attempt"
+    client.post(url, json={"move": "e1f2"})
+    before = tuple(conn.execute("SELECT box, due_at FROM srs").fetchone())
+
+    assert client.post(url, json={"move": "e3d5", "retry": True}).json["correct"] is True
+    assert client.post(url, json={"move": "e1f2", "retry": True}).json["correct"] is False
+    assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 1
+    assert tuple(conn.execute("SELECT box, due_at FROM srs").fetchone()) == before
+
+
 @pytest.mark.parametrize("body", [{"move": "e3e8"}, {"move": "junk"}, {"move": ["e3d5"]}, {}, []])
 def test_bad_moves_are_rejected_and_not_logged(client, conn, body):
     puzzle_id = add_puzzle(conn)
