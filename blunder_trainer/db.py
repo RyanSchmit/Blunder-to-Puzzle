@@ -157,3 +157,83 @@ def puzzle_counts(conn: sqlite3.Connection) -> tuple[int, Counter, Counter]:
     themes = Counter(theme for row in rows for theme in row["themes"].split(","))
     time_classes = Counter(row["time_class"] for row in rows)
     return len(rows), themes, time_classes
+
+
+def get_puzzle(conn: sqlite3.Connection, puzzle_id: int) -> sqlite3.Row | None:
+    """Return a puzzle with its game's url and my color, plus its schedule."""
+    return conn.execute(
+        """
+        SELECT puzzles.*, games.url AS game_url, games.my_color, srs.box, srs.due_at
+        FROM puzzles
+        JOIN games ON games.id = puzzles.game_id
+        JOIN srs ON srs.puzzle_id = puzzles.id
+        WHERE puzzles.id = ?
+        """,
+        (puzzle_id,),
+    ).fetchone()
+
+
+def next_due_puzzle(conn: sqlite3.Connection, now: int) -> int | None:
+    """Return the id of the puzzle that has been due longest, or None if none is due."""
+    row = conn.execute(
+        "SELECT puzzle_id FROM srs WHERE due_at <= ? ORDER BY due_at, RANDOM() LIMIT 1", (now,)
+    ).fetchone()
+    return row["puzzle_id"] if row else None
+
+
+def next_practice_puzzle(conn: sqlite3.Connection) -> int | None:
+    """Return the puzzle I have gone longest without trying, whether or not it is due."""
+    row = conn.execute(
+        """
+        SELECT puzzles.id FROM puzzles LEFT JOIN attempts ON attempts.puzzle_id = puzzles.id
+        GROUP BY puzzles.id ORDER BY MAX(attempts.id) LIMIT 1
+        """
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def record_attempt(
+    conn: sqlite3.Connection,
+    puzzle_id: int,
+    move: str,
+    correct: bool,
+    now: int,
+    box: int,
+    due_at: int,
+) -> None:
+    """Log an attempt and store the puzzle's new schedule, in one transaction."""
+    with conn:
+        conn.execute(
+            "INSERT INTO attempts (puzzle_id, correct, move_tried, attempted_at) VALUES (?, ?, ?, ?)",
+            (puzzle_id, int(correct), move, now),
+        )
+        conn.execute(
+            "UPDATE srs SET box = ?, due_at = ? WHERE puzzle_id = ?", (box, due_at, puzzle_id)
+        )
+
+
+def training_stats(conn: sqlite3.Connection, now: int) -> dict:
+    """Return the dashboard's numbers. `solved` counts puzzles I got right at least once."""
+    due, total, next_due = conn.execute(
+        "SELECT COALESCE(SUM(due_at <= ?), 0), COUNT(*), MIN(due_at) FROM srs", (now,)
+    ).fetchone()
+    attempts = conn.execute(
+        """
+        SELECT puzzle_id, correct, themes
+        FROM attempts JOIN puzzles ON puzzles.id = attempts.puzzle_id
+        """
+    ).fetchall()
+    tried, right = Counter(), Counter()
+    for row in attempts:
+        for theme in row["themes"].split(","):
+            tried[theme] += 1
+            right[theme] += row["correct"]
+    return {
+        "due": due,
+        "total": total,
+        "next_due": next_due,
+        "solved": len({row["puzzle_id"] for row in attempts if row["correct"]}),
+        "attempts": len(attempts),
+        "correct": sum(row["correct"] for row in attempts),
+        "themes": [(theme, right[theme], count) for theme, count in tried.most_common()],
+    }

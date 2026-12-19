@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% macro percent(right, tried) %}{{ (100 * right / tried) | round | int }}%{% endmacro %}
+
+{% block main %}
+{% if not stats.total %}
+  <h1>No puzzles yet</h1>
+  <p>Run <code>fetch</code>, then <code>analyze</code>, to build puzzles from your games.</p>
+{% else %}
+  <h1>{{ stats.due }} {{ "puzzle" if stats.due == 1 else "puzzles" }} due</h1>
+  <p><a class="button" href="{{ url_for('next_puzzle') }}">Start training</a></p>
+
+  <dl class="numbers">
+    <div><dt>Solved</dt><dd>{{ stats.solved }} <small>of {{ stats.total }}</small></dd></div>
+    <div><dt>Attempts</dt><dd>{{ stats.attempts }}</dd></div>
+    <div>
+      <dt>Accuracy</dt>
+      <dd>{% if stats.attempts %}{{ percent(stats.correct, stats.attempts) }}{% else %}–{% endif %}</dd>
+    </div>
+  </dl>
+
+  {% if stats.themes %}
+  <h2>Accuracy by theme</h2>
+  <table>
+    <thead><tr><th>Theme</th><th>Right</th><th>Tried</th><th>Accuracy</th></tr></thead>
+    <tbody>
+    {% for theme, right, tried in stats.themes %}
+      <tr>
+        <td>{{ theme | theme }}</td><td>{{ right }}</td><td>{{ tried }}</td>
+        <td>{{ percent(right, tried) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+{% endif %}
+{% endblock %}

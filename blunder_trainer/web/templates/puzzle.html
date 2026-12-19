@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Puzzle {{ puzzle_id }} – Blunder Trainer{% endblock %}
+
+{% block head %}
+  {% set chessground = "https://cdn.jsdelivr.net/npm/chessground@9.2.1" %}
+  <link rel="stylesheet" href="{{ chessground }}/assets/chessground.base.css">
+  <link rel="stylesheet" href="{{ chessground }}/assets/chessground.brown.css">
+  <link rel="stylesheet" href="{{ chessground }}/assets/chessground.cburnett.css">
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}
+
+{% block main %}
+<div class="puzzle" id="puzzle"
+     data-api="{{ url_for('puzzle_json', puzzle_id=puzzle_id) }}" data-next="{{ next_url }}">
+  <div id="board"></div>
+  <section class="panel">
+    <div aria-live="polite">
+      <h1 id="prompt">Loading the board…</h1>
+      <p id="message">The board library loads from the internet, so you need to be online.</p>
+    </div>
+    <div id="promotion" hidden>
+      <button data-piece="q">Queen</button>
+      <button data-piece="r">Rook</button>
+      <button data-piece="b">Bishop</button>
+      <button data-piece="n">Knight</button>
+    </div>
+    <div id="review" hidden>
+      <dl id="moves"></dl>
+      <p id="themes"></p>
+      <p><a id="game" target="_blank" rel="noopener">View the original game</a></p>
+      <p><a class="button" href="{{ next_url }}">Next puzzle <kbd>n</kbd></a></p>
+    </div>
+  </section>
+</div>
+{% endblock %}

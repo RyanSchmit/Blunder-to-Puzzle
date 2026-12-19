@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Nothing due – Blunder Trainer{% endblock %}
+{% block main %}
+{% if stats.total %}
+  <h1>Nothing due right now</h1>
+  <p>Your next puzzle is due {{ stats.next_due | when }}.</p>
+  <p>
+    <a class="button" href="{{ url_for('next_puzzle', practice=1) }}">Practice anyway</a>
+    <a class="button plain" href="{{ url_for('index') }}">Dashboard</a>
+  </p>
+{% else %}
+  <h1>No puzzles yet</h1>
+  <p>Run <code>fetch</code>, then <code>analyze</code>, to build puzzles from your games.</p>
+{% endif %}
+{% endblock %}

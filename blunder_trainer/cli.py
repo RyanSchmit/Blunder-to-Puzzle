@@ -1,4 +1,4 @@
-"""Command-line entry point. Phase 4 adds serve."""
+"""Command-line entry point: fetch, analyze, stats and serve."""
 
 import argparse
 import sys
@@ -13,6 +13,7 @@ from .analyze import AnalysisError, evaluate_game, find_bad_moves, game_position
 from .config import Config, ConfigError, load_config
 from .fetch_chesscom import FetchError, fetch_games
 from .puzzles import build_puzzles
+from .web.app import create_app
 
 
 def cmd_fetch(config: Config, args: argparse.Namespace) -> None:
@@ -75,6 +76,12 @@ def cmd_stats(config: Config, args: argparse.Namespace) -> None:
     print("\nA puzzle can have several themes, so theme counts can add up to more than the total.")
 
 
+def cmd_serve(config: Config, args: argparse.Namespace) -> None:
+    """Run the web app on this computer only, until Ctrl-C."""
+    print(f"Open http://localhost:{args.port} to train. Press Ctrl-C to stop.", flush=True)
+    create_app(config.db_path).run(host="127.0.0.1", port=args.port)
+
+
 def positive_int(text: str) -> int:
     """Parse a command-line number that must be 1 or more."""
     value = int(text)
@@ -107,6 +114,10 @@ def main(argv: list[str] | None = None) -> int:
 
     stats = commands.add_parser("stats", help="count puzzles by theme and time class")
     stats.set_defaults(run=cmd_stats)
+
+    serve = commands.add_parser("serve", help="solve puzzles in your browser")
+    serve.add_argument("--port", type=positive_int, default=5001, help="default: 5001")
+    serve.set_defaults(run=cmd_serve)
 
     args = parser.parse_args(argv)
     try:

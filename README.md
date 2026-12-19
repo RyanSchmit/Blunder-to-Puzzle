@@ -3,7 +3,7 @@
 A personal chess training tool. It downloads my own games, finds my mistakes with
 Stockfish, and turns them into puzzles that come back until I stop missing them.
 
-**Status:** Phase 3 of 6 (building puzzles). The full plan is in [PLAN.md](PLAN.md).
+**Status:** Phase 4 of 6 (solving puzzles in the browser), which completes v1. The full plan is in [PLAN.md](PLAN.md).
 
 ## Setup
 
@@ -54,6 +54,17 @@ python -m blunder_trainer stats
 
 This shows the number of puzzles, per theme and per time class.
 
+```bash
+python -m blunder_trainer serve
+```
+
+Then open <http://localhost:5001> and press "Start training". Drag a piece, or click it and
+then its target square. After each answer, press `n` for the next puzzle. The board library
+loads from a CDN, so you need to be online.
+
+The default port is 5001 because macOS uses 5000 for AirPlay Receiver. Use `--port` to
+change it.
+
 ## How it works
 
 | File | Job |
@@ -63,6 +74,9 @@ This shows the number of puzzles, per theme and per time class.
 | `fetch_chesscom.py` | Calls the chess.com API and converts each game to a database row |
 | `analyze.py` | Evaluates positions with Stockfish and flags my bad moves |
 | `puzzles.py` | Filters bad moves down to good puzzles and tags their themes |
+| `srs.py` | Decides when a puzzle comes back (spaced repetition) |
+| `web/app.py` | Flask routes and the JSON API; grades answers |
+| `web/static/app.js` | The puzzle page: board, moves and feedback |
 | `db.py` | SQLite schema and queries; the data is in `data/trainer.db` |
 
 Design choices:
@@ -92,6 +106,13 @@ Design choices:
 - **Theme tags:** "wins material" is decided by static exchange evaluation: play out every
   recapture on the target square, cheapest piece first, and see who comes out ahead. So a
   defended piece is not "hanging", and an even trade is not a blunder. Tags are heuristics.
+
+- **The server grades answers:** the browser only checks that moves are legal, and never
+  receives the answer before I move. Any checkmate counts, not just the engine's.
+- **Spaced repetition:** a correct answer moves a puzzle up a box (next seen after 1, 3, 7,
+  then 21 days), and a miss sends it back to box 1 (10 minutes). Extra practice on a puzzle
+  that isn't due can't move it up, but a miss still counts.
+- **Local only:** the server listens on 127.0.0.1, so other devices can't reach it.
 
 ## Tests
 
