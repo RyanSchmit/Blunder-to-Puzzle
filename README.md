@@ -1,0 +1,103 @@
+# Blunder Trainer
+
+A personal chess training tool. It downloads my own games, finds my mistakes with
+Stockfish, and turns them into puzzles that come back until I stop missing them.
+
+**Status:** Phase 3 of 6 (building puzzles). The full plan is in [PLAN.md](PLAN.md).
+
+## Setup
+
+Needs Python 3.11 or newer.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp config.example.toml config.toml
+```
+
+Install Stockfish with `brew install stockfish`, or download a build from
+[stockfishchess.org](https://stockfishchess.org/download/) into `engine/` (gitignored).
+
+Then edit `config.toml` and set `chesscom_username`, `contact_email` and the engine `path`. chess.com asks
+API users for a contact, so the email is sent to chess.com with each request and nowhere
+else. `config.toml` is gitignored.
+
+## Usage
+
+```bash
+python -m blunder_trainer fetch
+```
+
+This prints a summary such as `Fetched 143 games (rapid 80, blitz 50, bullet 13), 12 new.`
+Run it as often as you like: games that are already stored are skipped.
+
+`months_back` counts monthly archives. chess.com has no archive for a month without games,
+so 6 means the last 6 months you played in.
+
+```bash
+python -m blunder_trainer analyze
+```
+
+This runs every new game through Stockfish, turns the good candidates into puzzles, and prints a summary such as
+`Found 41 blunders and 25 mistakes in 60 games.` The counts cover the games finished in
+that run. Press Ctrl-C to stop; the next run picks up where it left off. Use `--limit 5`
+to analyze only the 5 newest games.
+
+After changing `[detection]` settings, run `analyze --recheck` to revisit games that are
+already analyzed. It reuses the saved evals, so it is much faster. It only adds puzzles;
+existing ones and their training history stay as they are.
+
+```bash
+python -m blunder_trainer stats
+```
+
+This shows the number of puzzles, per theme and per time class.
+
+## How it works
+
+| File | Job |
+|---|---|
+| `cli.py` | Parses the command and prints results or errors |
+| `config.py` | Loads and checks `config.toml` |
+| `fetch_chesscom.py` | Calls the chess.com API and converts each game to a database row |
+| `analyze.py` | Evaluates positions with Stockfish and flags my bad moves |
+| `puzzles.py` | Filters bad moves down to good puzzles and tags their themes |
+| `db.py` | SQLite schema and queries; the data is in `data/trainer.db` |
+
+Design choices:
+
+- **No duplicates:** chess.com's game `uuid` is the primary key, and inserts use
+  `ON CONFLICT DO NOTHING`. The database enforces uniqueness, not the Python code, and
+  fetching again never resets a game's `analyzed` flag.
+- **Rate limits:** requests run one at a time. On HTTP 429 the client waits as long as the
+  server's `Retry-After` header says, or 1, 2, 4, then 8 seconds, before giving up.
+- **Interrupted runs:** each month is its own transaction, so finished months are kept.
+- **Results:** chess.com has many codes for how a game ended, but only a winner has the
+  code `win`. If neither player has it, the game was a draw.
+
+- **Win chance, not centipawns:** losing a pawn matters in an equal game and hardly at all
+  when a queen up. Evals are converted to a 0-100 win chance (Lichess's formula), and a
+  move is a mistake if it loses 20 points or a blunder if it loses 30.
+- **One eval per position:** the eval after one move is also the eval before the next, so
+  a game of N half-moves needs N + 1 evals, not 2N.
+- **Saved evals:** each eval goes into the `evals` table as soon as it is ready. A crash
+  loses at most one position, and thresholds can change without running the engine again.
+- **Finished positions:** checkmates and draws are scored by rule. Stockfish would score a
+  threefold repetition as if play continued, hiding a thrown-away win.
+
+- **Puzzle filters:** a bad move becomes a puzzle only if it is past the opening, the game
+  was not already decided, and the best move beats the second best by 15 points of win
+  chance. That last check is a second, two-line search of just the candidate positions.
+- **Theme tags:** "wins material" is decided by static exchange evaluation: play out every
+  recapture on the target square, cheapest piece first, and see who comes out ahead. So a
+  defended piece is not "hanging", and an even trade is not a blunder. Tags are heuristics.
+
+## Tests
+
+```bash
+python -m pytest
+```
+
+The tests use saved API responses in `tests/fixtures/`, so they need no network.
+Tests that need Stockfish are skipped if it is not on PATH or in `engine/`.

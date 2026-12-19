@@ -1,0 +1,159 @@
+"""SQLite schema and queries."""
+
+import sqlite3
+import time
+from collections import Counter
+from pathlib import Path
+
+# The whole v1 schema is created up front so later phases need no migrations.
+# `evals` is an addition to PLAN.md: it lets an interrupted analysis resume, and
+# lets thresholds change without running the engine again.
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS games (
+  id            TEXT PRIMARY KEY,   -- chess.com uuid or lichess game id
+  source        TEXT NOT NULL,      -- 'chesscom' | 'lichess'
+  url           TEXT,
+  pgn           TEXT NOT NULL,
+  time_class    TEXT,               -- rapid / blitz / bullet
+  my_color      TEXT NOT NULL,      -- 'white' | 'black'
+  my_rating     INTEGER,
+  opp_rating    INTEGER,
+  result        TEXT,               -- 'win' | 'loss' | 'draw'
+  played_at     INTEGER,            -- unix time
+  analyzed      INTEGER DEFAULT 0   -- 0/1 so re-runs skip finished games
+);
+
+CREATE TABLE IF NOT EXISTS evals (
+  game_id     TEXT NOT NULL REFERENCES games(id),
+  ply         INTEGER NOT NULL,      -- half-moves played before this position
+  cp          INTEGER NOT NULL,      -- White's point of view, limited to -1000..1000
+  mate        INTEGER,               -- forced mate in N (+ White mates, - Black mates), else NULL
+  best_move   TEXT,                  -- engine's move, UCI; NULL if the game is over here
+  PRIMARY KEY (game_id, ply)
+);
+
+CREATE TABLE IF NOT EXISTS puzzles (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id         TEXT NOT NULL REFERENCES games(id),
+  ply             INTEGER NOT NULL,  -- half-move index of my bad move
+  fen             TEXT NOT NULL,     -- position BEFORE my bad move (me to move)
+  played_move     TEXT NOT NULL,     -- my move, UCI
+  best_move       TEXT NOT NULL,     -- engine's move, UCI
+  solution_line   TEXT,              -- space-separated UCI moves (Phase 5 multi-move)
+  win_before      REAL,              -- my win% before the move
+  win_after       REAL,              -- my win% after my move
+  severity        TEXT,              -- 'mistake' | 'blunder'
+  themes          TEXT,              -- comma-separated tags, e.g. 'hung_piece,missed_capture'
+  created_at      INTEGER,
+  UNIQUE(game_id, ply)
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  puzzle_id   INTEGER NOT NULL REFERENCES puzzles(id),
+  correct     INTEGER NOT NULL,      -- 0/1
+  move_tried  TEXT,
+  attempted_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS srs (
+  puzzle_id   INTEGER PRIMARY KEY REFERENCES puzzles(id),
+  box         INTEGER DEFAULT 1,     -- Leitner box 1-5
+  due_at      INTEGER                -- unix time
+);
+"""
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """Open the database at `path`, creating the file and tables if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def insert_game(conn: sqlite3.Connection, game: dict) -> bool:
+    """Insert one game. Returns False if that game id is already stored.
+
+    The caller commits, so a batch of games can share one transaction.
+    """
+    cursor = conn.execute(
+        """
+        INSERT INTO games (id, source, url, pgn, time_class, my_color,
+                           my_rating, opp_rating, result, played_at)
+        VALUES (:id, :source, :url, :pgn, :time_class, :my_color,
+                :my_rating, :opp_rating, :result, :played_at)
+        ON CONFLICT(id) DO NOTHING
+        """,
+        game,
+    )
+    return cursor.rowcount == 1
+
+
+def games_to_analyze(
+    conn: sqlite3.Connection, limit: int | None = None, recheck: bool = False
+) -> list[sqlite3.Row]:
+    """Return unanalyzed games, newest first. `recheck` includes the analyzed ones too."""
+    return conn.execute(
+        "SELECT * FROM games WHERE analyzed = 0 OR ? ORDER BY played_at DESC, id LIMIT ?",
+        (recheck, -1 if limit is None else limit),  # SQLite reads -1 as "no limit"
+    ).fetchall()
+
+
+def load_evals(conn: sqlite3.Connection, game_id: str) -> dict[int, sqlite3.Row]:
+    """Return a game's stored evals, keyed by ply."""
+    rows = conn.execute("SELECT * FROM evals WHERE game_id = ?", (game_id,))
+    return {row["ply"]: row for row in rows}
+
+
+def save_eval(
+    conn: sqlite3.Connection, game_id: str, ply: int, cp: int, mate: int | None, best_move: str | None
+) -> None:
+    """Store one position's eval and commit, so a crash loses at most one position."""
+    with conn:
+        conn.execute(
+            "INSERT INTO evals (game_id, ply, cp, mate, best_move) VALUES (?, ?, ?, ?, ?)",
+            (game_id, ply, cp, mate, best_move),
+        )
+
+
+def finish_game(conn: sqlite3.Connection, game_id: str, puzzles: list[dict]) -> int:
+    """Store a game's puzzles and mark it analyzed, in one transaction.
+
+    New puzzles are due right away. A puzzle that already exists is left alone,
+    so its training history survives. Returns the number of new puzzles.
+    """
+    now = int(time.time())
+    new = 0
+    with conn:
+        for puzzle in puzzles:
+            cursor = conn.execute(
+                """
+                INSERT INTO puzzles (game_id, ply, fen, played_move, best_move,
+                                     win_before, win_after, severity, themes, created_at)
+                VALUES (:game_id, :ply, :fen, :played_move, :best_move,
+                        :win_before, :win_after, :severity, :themes, :created_at)
+                ON CONFLICT(game_id, ply) DO NOTHING
+                """,
+                {**puzzle, "game_id": game_id, "created_at": now},
+            )
+            if cursor.rowcount == 1:
+                conn.execute(
+                    "INSERT INTO srs (puzzle_id, box, due_at) VALUES (?, 1, ?)",
+                    (cursor.lastrowid, now),
+                )
+                new += 1
+        conn.execute("UPDATE games SET analyzed = 1 WHERE id = ?", (game_id,))
+    return new
+
+
+def puzzle_counts(conn: sqlite3.Connection) -> tuple[int, Counter, Counter]:
+    """Return the number of puzzles in total, per theme, and per time class."""
+    rows = conn.execute(
+        "SELECT themes, time_class FROM puzzles JOIN games ON games.id = puzzles.game_id"
+    ).fetchall()
+    themes = Counter(theme for row in rows for theme in row["themes"].split(","))
+    time_classes = Counter(row["time_class"] for row in rows)
+    return len(rows), themes, time_classes

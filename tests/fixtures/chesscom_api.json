@@ -1,0 +1,164 @@
+{
+  "https://api.chess.com/pub/player/testplayer/games/archives": {
+    "archives": [
+      "https://api.chess.com/pub/player/testplayer/games/2025/10",
+      "https://api.chess.com/pub/player/testplayer/games/2025/11",
+      "https://api.chess.com/pub/player/testplayer/games/2025/12"
+    ]
+  },
+  "https://api.chess.com/pub/player/testplayer/games/2025/10": {
+    "games": [
+      {
+        "uuid": "game-1",
+        "url": "https://www.chess.com/game/live/1",
+        "time_class": "rapid",
+        "rules": "chess",
+        "end_time": 1764600001,
+        "white": {
+          "username": "TestPlayer",
+          "rating": 231,
+          "result": "win"
+        },
+        "black": {
+          "username": "rival",
+          "rating": 331,
+          "result": "resigned"
+        },
+        "pgn": "[White \"TestPlayer\"]\n[Black \"rival\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"
+      }
+    ]
+  },
+  "https://api.chess.com/pub/player/testplayer/games/2025/11": {
+    "games": [
+      {
+        "uuid": "game-2",
+        "url": "https://www.chess.com/game/live/2",
+        "time_class": "rapid",
+        "rules": "chess",
+        "end_time": 1764600002,
+        "white": {
+          "username": "TestPlayer",
+          "rating": 232,
+          "result": "win"
+        },
+        "black": {
+          "username": "rival",
+          "rating": 332,
+          "result": "checkmated"
+        },
+        "pgn": "[White \"TestPlayer\"]\n[Black \"rival\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"
+      },
+      {
+        "uuid": "game-3",
+        "url": "https://www.chess.com/game/live/3",
+        "time_class": "blitz",
+        "rules": "chess",
+        "end_time": 1764600003,
+        "white": {
+          "username": "rival",
+          "rating": 233,
+          "result": "win"
+        },
+        "black": {
+          "username": "TestPlayer",
+          "rating": 333,
+          "result": "timeout"
+        },
+        "pgn": "[White \"rival\"]\n[Black \"TestPlayer\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"
+      }
+    ]
+  },
+  "https://api.chess.com/pub/player/testplayer/games/2025/12": {
+    "games": [
+      {
+        "uuid": "game-4",
+        "url": "https://www.chess.com/game/live/4",
+        "time_class": "bullet",
+        "rules": "chess",
+        "end_time": 1764600004,
+        "white": {
+          "username": "rival",
+          "rating": 234,
+          "result": "stalemate"
+        },
+        "black": {
+          "username": "TestPlayer",
+          "rating": 334,
+          "result": "stalemate"
+        },
+        "pgn": "[White \"rival\"]\n[Black \"TestPlayer\"]\n[Result \"1/2-1/2\"]\n\n1. e4 e5 2. Nf3 Nc6 1/2-1/2\n"
+      },
+      {
+        "uuid": "game-5",
+        "url": "https://www.chess.com/game/live/5",
+        "time_class": "rapid",
+        "rules": "chess",
+        "end_time": 1764600005,
+        "white": {
+          "username": "TestPlayer",
+          "rating": 235,
+          "result": "resigned"
+        },
+        "black": {
+          "username": "rival",
+          "rating": 335,
+          "result": "win"
+        },
+        "pgn": "[White \"TestPlayer\"]\n[Black \"rival\"]\n[Result \"0-1\"]\n\n1. e4 e5 2. Nf3 Nc6 0-1\n"
+      },
+      {
+        "uuid": "game-6",
+        "url": "https://www.chess.com/game/live/6",
+        "time_class": "blitz",
+        "rules": "chess960",
+        "end_time": 1764600006,
+        "white": {
+          "username": "TestPlayer",
+          "rating": 236,
+          "result": "win"
+        },
+        "black": {
+          "username": "rival",
+          "rating": 336,
+          "result": "resigned"
+        },
+        "pgn": "[White \"TestPlayer\"]\n[Black \"rival\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"
+      },
+      {
+        "uuid": "game-7",
+        "url": "https://www.chess.com/game/live/7",
+        "time_class": "daily",
+        "rules": "chess",
+        "end_time": 1764600007,
+        "white": {
+          "username": "TestPlayer",
+          "rating": 237,
+          "result": "win"
+        },
+        "black": {
+          "username": "rival",
+          "rating": 337,
+          "result": "resigned"
+        },
+        "pgn": "[White \"TestPlayer\"]\n[Black \"rival\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"
+      },
+      {
+        "uuid": "game-8",
+        "url": "https://www.chess.com/game/live/8",
+        "time_class": "rapid",
+        "rules": "chess",
+        "end_time": 1764600008,
+        "white": {
+          "username": "TestPlayer",
+          "rating": 238,
+          "result": "win"
+        },
+        "black": {
+          "username": "rival",
+          "rating": 338,
+          "result": "abandoned"
+        }
+      }
+    ]
+  }
+}

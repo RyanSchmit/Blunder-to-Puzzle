@@ -1,0 +1,3 @@
+requests>=2.31
+chess>=1.11    # python-chess
+pytest>=8.0

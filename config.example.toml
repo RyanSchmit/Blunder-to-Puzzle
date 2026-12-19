@@ -1,0 +1,24 @@
+# Copy this file to config.toml and fill in your details.
+# Sections marked "Phase N" are not read until that phase is built.
+
+[player]
+chesscom_username = "YOUR_USERNAME"
+lichess_username = ""          # optional, Phase 6
+
+[fetch]
+time_classes = ["rapid", "blitz", "bullet"]   # chess.com time_class values
+months_back = 6                               # how many monthly archives to pull
+contact_email = "you@example.com"             # sent in User-Agent (chess.com asks for this)
+
+[engine]                # Phase 2
+path = "/usr/local/bin/stockfish"   # Apple Silicon Homebrew: /opt/homebrew/bin/stockfish
+depth = 14              # depth per position; raise later if it's fast enough
+threads = 2
+hash_mb = 128
+
+[detection]             # Phases 2-3
+mistake_drop = 20       # win% drop that counts as a mistake
+blunder_drop = 30       # win% drop that counts as a blunder
+min_gap_to_second_best = 15   # win% gap between best and 2nd-best move (keeps puzzles to one clear answer)
+skip_if_already_decided = 90  # skip positions where either side already has >90% win chance
+skip_first_plies = 6          # ignore the first few opening moves
