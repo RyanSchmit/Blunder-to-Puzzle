@@ -10,6 +10,8 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let puzzle;
 let board;
+let position; // { fen, lastMove }: where I am in the puzzle, with me to move
+let step = 0; // how many of my moves I have already found
 let round = 0; // goes up with each retry; 0 is the attempt that counts
 
 // Every legal move as { e2: ["e3", "e4"], ... }, the format chessground wants.
@@ -21,9 +23,19 @@ function legalMoves(chess) {
   return moves;
 }
 
-// "g1f3" -> "Nf3"
-function moveName(uci) {
-  return new Chess(puzzle.fen).move(uci).san;
+const squares = (uci) => [uci.slice(0, 2), uci.slice(2, 4)];
+
+// The position after `uci` is played from `fen`, and the move's name, such as "Nf3".
+function play(fen, uci) {
+  const chess = new Chess(fen);
+  const { san } = chess.move(uci);
+  return { fen: chess.fen(), lastMove: squares(uci), san };
+}
+
+// "Nc7+ Kd8 Nxa8"
+function lineName(line) {
+  const chess = new Chess(puzzle.fen);
+  return line.map((uci) => chess.move(uci).san).join(" ");
 }
 
 function say(title, text = "") {
@@ -31,27 +43,19 @@ function say(title, text = "") {
   $("message").textContent = text;
 }
 
-// Put the position after `uci` on the board. Chessground animates the change.
-function showMove(uci) {
-  const chess = new Chess(puzzle.fen);
-  chess.move(uci);
-  board.set({
-    fen: chess.fen(),
-    lastMove: [uci.slice(0, 2), uci.slice(2, 4)],
-    check: chess.inCheck(),
-  });
+// Draw a position. Chessground animates the change.
+function show({ fen, lastMove }) {
+  board.set({ fen, lastMove, check: new Chess(fen).inCheck() });
 }
 
-function resetBoard() {
-  const chess = new Chess(puzzle.fen);
+// Show the current position and let me move.
+function myTurn() {
+  show(position);
   const color = puzzle.my_color;
+  const dests = legalMoves(new Chess(position.fen));
   board.set({
-    fen: puzzle.fen,
-    orientation: color,
     turnColor: color,
-    lastMove: undefined,
-    check: chess.inCheck(),
-    movable: { free: false, color, dests: legalMoves(chess), events: { after: onMove } },
+    movable: { free: false, color, dests, events: { after: onMove } },
   });
 }
 
@@ -68,79 +72,96 @@ function choosePromotion() {
   });
 }
 
-function ask() {
-  say(`Find the best move for ${puzzle.my_color === "white" ? "White" : "Black"}`);
+// Set up the puzzle from its first move.
+function begin(message) {
+  step = 0;
+  position = { fen: puzzle.fen, lastMove: undefined };
+  myTurn();
+  say(`Find the best move for ${puzzle.my_color === "white" ? "White" : "Black"}`, message);
 }
 
 // Start the same puzzle over. The server doesn't record retries.
 function retry() {
-  if ($("review").hidden) return; // not answered yet
+  if ($("review").hidden) return; // not finished yet
   round += 1;
   $("review").hidden = true;
   $("board").classList.remove("right", "wrong");
   board.setAutoShapes([]);
-  resetBoard();
-  ask();
-  $("message").textContent = "Retries don't count toward your stats.";
+  begin("Retries don't count toward your stats.");
 }
 
 async function onMove(from, to) {
-  board.set({ movable: { color: undefined } }); // one answer per puzzle
-  const options = new Chess(puzzle.fen).moves({ verbose: true });
+  board.set({ movable: { color: undefined } }); // one answer per move
+  const options = new Chess(position.fen).moves({ verbose: true });
   const promotes = options.some((m) => m.from === from && m.to === to && m.promotion);
   const move = from + to + (promotes ? await choosePromotion() : "");
-  showMove(move); // also draws the new piece, and clears pawns taken en passant
+  const mine = play(position.fen, move);
+  show(mine); // also draws the new piece, and clears pawns taken en passant
 
   let result;
   try {
     const response = await fetch(`${page.dataset.api}/attempt`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ move, retry: round > 0 }),
+      body: JSON.stringify({ move, step, retry: round > 0 }),
     });
     if (!response.ok) throw new Error(response.status);
     result = await response.json();
   } catch {
-    resetBoard();
+    myTurn();
     say("Could not save that move", "Check that the server is still running, then try again.");
     return;
   }
-  await showResult(move, result);
+
+  if (result.done) {
+    await finish(move, mine, result);
+  } else {
+    say("Good move", `${mine.san} is right. There is more to find.`);
+    await pause(600);
+    position = play(mine.fen, result.reply);
+    step += 1;
+    myTurn();
+    say("Keep going", `They replied ${position.san}. What now?`);
+  }
 }
 
-async function showResult(move, { correct, best_move: best, played_move: played }) {
+async function finish(move, mine, { correct, best_move: best, played_move: played, line }) {
   $("board").classList.add(correct ? "right" : "wrong");
+  const repeated = step === 0 && move === played;
   if (correct) {
-    say("Correct!", `${moveName(move)} is the move.`);
+    say("Correct!", step ? "You found the whole line." : `${mine.san} is the move.`);
   } else {
-    const repeated = move === played ? " That is what you played in the game, too." : "";
-    say("Not quite", `You tried ${moveName(move)}.${repeated}`);
+    say("Not quite", `You tried ${mine.san}.${repeated ? " That is what you played in the game, too." : ""}`);
   }
-  showReview(best, played);
+  showReview(line, played);
 
   if (!correct) {
     const shown = round;
     await pause(700);
     if (round !== shown) return; // I already pressed Retry
-    board.set({ fen: puzzle.fen, lastMove: undefined, check: false });
+    show(position);
     await pause(400);
     if (round !== shown) return;
-    showMove(best);
-    board.setAutoShapes([
-      { orig: played.slice(0, 2), dest: played.slice(2, 4), brush: "red" },
-      { orig: best.slice(0, 2), dest: best.slice(2, 4), brush: "green" },
-    ]);
+    show(play(position.fen, best));
+    const arrow = (uci, brush) => ({ orig: squares(uci)[0], dest: squares(uci)[1], brush });
+    const arrows = [arrow(best, "green")];
+    // My game move belongs to the first position, so don't draw it on a later one.
+    if (step === 0) arrows.unshift(arrow(played, "red"));
+    board.setAutoShapes(arrows);
   }
 }
 
-function showReview(best, played) {
+function showReview(line, played) {
   $("moves").replaceChildren(); // clear the rows from before a retry
-  const rows = [["Best move", best, "best"], ["In the game", played, "played"]];
-  for (const [label, uci, name] of rows) {
+  const rows = [
+    [line.length > 1 ? "Best line" : "Best move", lineName(line), "best"],
+    ["In the game", play(puzzle.fen, played).san, "played"],
+  ];
+  for (const [label, text, name] of rows) {
     const term = document.createElement("dt");
     const value = document.createElement("dd");
     term.textContent = label;
-    value.textContent = moveName(uci);
+    value.textContent = text;
     value.className = name;
     $("moves").append(term, value);
   }
@@ -166,8 +187,7 @@ async function start() {
     orientation: puzzle.my_color,
     premovable: { enabled: false },
   });
-  resetBoard();
-  ask();
+  begin();
 }
 
 start().catch(() => say("Could not load this puzzle", "Reload the page to try again."));

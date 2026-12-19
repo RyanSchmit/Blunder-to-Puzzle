@@ -2,8 +2,10 @@
 
 import chess
 
-from .analyze import BadMove, Engine, Eval, Line, win_percent
+from .analyze import BadMove, Engine, Eval, Line, evaluate_finished, win_percent
 from .config import Config
+
+MAX_MY_MOVES = 3  # longest puzzle, counting only my moves
 
 PIECE_VALUES = {
     chess.PAWN: 1,
@@ -47,6 +49,31 @@ def build_puzzles(
     return puzzles
 
 
+def solution_line(fen: str, best_move: str, engine: Engine, config: Config) -> list[str]:
+    """Extend a puzzle's answer into a line: my move, the reply, my next move, and so on.
+
+    The line goes on while my next move is also the only good one, so every move
+    I am asked for has one clear answer. It always ends on one of my moves.
+    """
+    board = chess.Board(fen)
+    my_color = board.turn
+    line = [chess.Move.from_uci(best_move)]
+    board.push(line[0])
+    for _ in range(MAX_MY_MOVES - 1):
+        if evaluate_finished(board):
+            break
+        reply = engine.top_lines(board, 1)[0].moves[0]
+        board.push(reply)
+        if evaluate_finished(board):
+            break
+        choices = engine.top_lines(board, 2)
+        if not has_one_clear_answer(choices, None, my_color, config):
+            break
+        line += [reply, choices[0].moves[0]]
+        board.push(line[-1])
+    return [move.uci() for move in line]
+
+
 # --- Quality filters ---------------------------------------------------------
 
 
@@ -57,7 +84,7 @@ def worth_checking(bad: BadMove, config: Config) -> bool:
 
 
 def has_one_clear_answer(
-    lines: list[Line], played: chess.Move, my_color: chess.Color, config: Config
+    lines: list[Line], played: chess.Move | None, my_color: chess.Color, config: Config
 ) -> bool:
     """Check that the best move clearly beats the second best.
 

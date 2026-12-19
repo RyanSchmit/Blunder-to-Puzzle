@@ -2,6 +2,7 @@
 
 import time
 
+import chess
 import pytest
 
 from blunder_trainer import db
@@ -61,7 +62,13 @@ def test_attempt_is_graded_logged_and_scheduled(client, conn, move, correct, box
     puzzle_id = add_puzzle(conn)
     response = client.post(f"/api/puzzle/{puzzle_id}/attempt", json={"move": move})
 
-    assert response.json == {"correct": correct, "best_move": "e3d5", "played_move": "e1f2"}
+    assert response.json == {
+        "correct": correct,
+        "done": True,
+        "best_move": "e3d5",
+        "played_move": "e1f2",
+        "line": ["e3d5"],
+    }
     logged = conn.execute("SELECT puzzle_id, correct, move_tried FROM attempts").fetchall()
     assert [tuple(row) for row in logged] == [(puzzle_id, int(correct), move)]
     row = conn.execute("SELECT box, due_at FROM srs").fetchone()
@@ -81,11 +88,51 @@ def test_retry_is_graded_but_not_recorded(client, conn):
     assert tuple(conn.execute("SELECT box, due_at FROM srs").fetchone()) == before
 
 
-@pytest.mark.parametrize("body", [{"move": "e3e8"}, {"move": "junk"}, {"move": ["e3d5"]}, {}, []])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"move": "e3e8"},
+        {"move": "junk"},
+        {"move": ["e3d5"]},
+        {"move": "e3d5", "step": 1},
+        {"move": "e3d5", "step": -1},
+        {"move": "e3d5", "step": "0"},
+        {},
+        [],
+    ],
+)
 def test_bad_moves_are_rejected_and_not_logged(client, conn, body):
     puzzle_id = add_puzzle(conn)
     assert client.post(f"/api/puzzle/{puzzle_id}/attempt", json=body).status_code == 400
     assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 0
+
+
+@pytest.fixture
+def two_step(client, conn):
+    """A puzzle that goes on after the queen is won: Nxd5 Kd7, then Nf6+."""
+    puzzle_id = add_puzzle(conn)
+    db.save_line(conn, puzzle_id, ["e3d5", "e8d7", "d5f6"])
+    return f"/api/puzzle/{puzzle_id}/attempt"
+
+
+def test_finding_the_whole_line_is_one_correct_attempt(client, conn, two_step):
+    first = client.post(two_step, json={"move": "e3d5", "step": 0})
+    assert first.json == {"correct": True, "done": False, "reply": "e8d7"}
+    assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 0  # not over yet
+
+    last = client.post(two_step, json={"move": "d5f6", "step": 1}).json
+    assert (last["correct"], last["done"]) == (True, True)
+    assert last["line"] == ["e3d5", "e8d7", "d5f6"]
+    assert [row["correct"] for row in conn.execute("SELECT correct FROM attempts")] == [1]
+    assert conn.execute("SELECT box FROM srs").fetchone()["box"] == 2
+
+
+@pytest.mark.parametrize("move, step, best", [("e1f2", 0, "e3d5"), ("e1f2", 1, "d5f6")])
+def test_a_miss_at_any_step_ends_the_puzzle(client, conn, two_step, move, step, best):
+    result = client.post(two_step, json={"move": move, "step": step}).json
+    assert (result["correct"], result["done"], result["best_move"]) == (False, True, best)
+    assert [row["correct"] for row in conn.execute("SELECT correct FROM attempts")] == [0]
+    assert conn.execute("SELECT box FROM srs").fetchone()["box"] == 1
 
 
 def test_unknown_puzzles_are_404(client):
@@ -95,7 +142,7 @@ def test_unknown_puzzles_are_404(client):
 
 
 def test_any_checkmate_counts_as_correct():
-    two_mates = "6k1/5ppp/8/8/8/8/8/RR2K3 w - - 0 1"
+    two_mates = chess.Board("6k1/5ppp/8/8/8/8/8/RR2K3 w - - 0 1")
     assert is_correct(two_mates, "a1a8", best_move="b1b8")
     assert not is_correct(two_mates, "a1a7", best_move="b1b8")
 

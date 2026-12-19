@@ -3,7 +3,7 @@
 A personal chess training tool. It downloads my own games, finds my mistakes with
 Stockfish, and turns them into puzzles that come back until I stop missing them.
 
-**Status:** Phase 4 of 6 (solving puzzles in the browser), which completes v1. The full plan is in [PLAN.md](PLAN.md).
+**Status:** Phase 5 of 6 (spaced repetition and multi-move puzzles). The full plan is in [PLAN.md](PLAN.md).
 
 ## Setup
 
@@ -44,6 +44,9 @@ This runs every new game through Stockfish, turns the good candidates into puzzl
 that run. Press Ctrl-C to stop; the next run picks up where it left off. Use `--limit 5`
 to analyze only the 5 newest games.
 
+It also works out whether each puzzle continues past the first move, for up to three of my
+moves. Puzzles made by an older version get this the next time `analyze` runs.
+
 After changing `[detection]` settings, run `analyze --recheck` to revisit games that are
 already analyzed. It reuses the saved evals, so it is much faster. It only adds puzzles;
 existing ones and their training history stay as they are.
@@ -59,9 +62,12 @@ python -m blunder_trainer serve
 ```
 
 Then open <http://localhost:5001> and press "Start training". Drag a piece, or click it and
-then its target square. After each answer, press `n` for the next puzzle or `r` to retry
-the same one. Retries aren't recorded, so they don't change your accuracy or schedule. The board library
-loads from a CDN, so you need to be online.
+then its target square. If the puzzle continues, the opponent's reply plays by itself and it
+is my turn again.
+
+After each puzzle, press `n` for the next one or `r` to retry. Retries aren't recorded, so
+they don't change my accuracy or schedule. The board library loads from a CDN, so you need
+to be online.
 
 The default port is 5001 because macOS uses 5000 for AirPlay Receiver. Use `--port` to
 change it.
@@ -110,6 +116,9 @@ Design choices:
 
 - **The server grades answers:** the browser only checks that moves are legal, and never
   receives the answer before I move. Any checkmate counts, not just the engine's.
+- **Multi-move puzzles:** a line goes on while my next move is also the only good one, by
+  the same 15-point rule, so I am never marked wrong for a move that is just as good. The
+  server sends one reply at a time, and the whole line counts as a single attempt.
 - **Spaced repetition:** a correct answer moves a puzzle up a box (next seen after 1, 3, 7,
   then 21 days), and a miss sends it back to box 1 (10 minutes). Extra practice on a puzzle
   that isn't due can't move it up, but a miss still counts.

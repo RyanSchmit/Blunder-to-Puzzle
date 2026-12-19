@@ -1,6 +1,7 @@
 """Command-line entry point: fetch, analyze, stats and serve."""
 
 import argparse
+import sqlite3
 import sys
 from collections import Counter
 from contextlib import closing
@@ -9,10 +10,17 @@ from pathlib import Path
 import chess
 
 from . import db
-from .analyze import AnalysisError, evaluate_game, find_bad_moves, game_positions, open_engine
+from .analyze import (
+    AnalysisError,
+    Engine,
+    evaluate_game,
+    find_bad_moves,
+    game_positions,
+    open_engine,
+)
 from .config import Config, ConfigError, load_config
 from .fetch_chesscom import FetchError, fetch_games
-from .puzzles import build_puzzles
+from .puzzles import build_puzzles, solution_line
 from .web.app import create_app
 
 
@@ -28,37 +36,57 @@ def cmd_analyze(config: Config, args: argparse.Namespace) -> None:
         games = db.games_to_analyze(conn, args.limit, args.recheck)
         if not games:
             print("No new games to analyze.")
-            return
-
-        found = Counter()
-        done = new_puzzles = 0
-        interrupted = False
+            if not db.puzzles_without_line(conn):
+                return
         try:
             with open_engine(config) as engine:
-                for number, game in enumerate(games, start=1):
-                    print(f"\rAnalyzing game {number}/{len(games)}...", end="", flush=True)
-                    try:
-                        positions = game_positions(game["pgn"])
-                    except ValueError as exc:
-                        print(f"\nSkipped {game['url']}: {exc}", file=sys.stderr)
-                        continue
-                    evals = evaluate_game(conn, game["id"], positions, engine)
-                    my_color = chess.WHITE if game["my_color"] == "white" else chess.BLACK
-                    turns = [board.turn for board in positions]
-                    bad_moves = find_bad_moves(turns, evals, my_color, config)
-                    puzzles = build_puzzles(positions, evals, bad_moves, engine, config)
-                    new_puzzles += db.finish_game(conn, game["id"], puzzles)
-                    found.update(move.severity for move in bad_moves)
-                    done += 1
+                if games:
+                    analyze_games(conn, games, engine, config)
+                extend_puzzles(conn, engine, config)
         except KeyboardInterrupt:
-            interrupted = True
-        finally:
-            print()  # end the progress line
+            print("Stopped early. Run analyze again to pick up where this left off.")
 
+
+def analyze_games(
+    conn: sqlite3.Connection, games: list[sqlite3.Row], engine: Engine, config: Config
+) -> None:
+    """Find my bad moves in each game, store puzzles, and print a summary."""
+    found = Counter()
+    done = new_puzzles = 0
+    try:
+        for number, game in enumerate(games, start=1):
+            print(f"\rAnalyzing game {number}/{len(games)}...", end="", flush=True)
+            try:
+                positions = game_positions(game["pgn"])
+            except ValueError as exc:
+                print(f"\nSkipped {game['url']}: {exc}", file=sys.stderr)
+                continue
+            evals = evaluate_game(conn, game["id"], positions, engine)
+            my_color = chess.WHITE if game["my_color"] == "white" else chess.BLACK
+            turns = [board.turn for board in positions]
+            bad_moves = find_bad_moves(turns, evals, my_color, config)
+            puzzles = build_puzzles(positions, evals, bad_moves, engine, config)
+            new_puzzles += db.finish_game(conn, game["id"], puzzles)
+            found.update(move.severity for move in bad_moves)
+            done += 1
+    finally:  # an interrupted run still reports what it finished
+        print()
         print(f"Found {found['blunder']} blunders and {found['mistake']} mistakes in {done} games.")
         print(f"Created {new_puzzles} new puzzles.")
-        if interrupted:
-            print("Stopped early. Run analyze again to pick up where this left off.")
+
+
+def extend_puzzles(conn: sqlite3.Connection, engine: Engine, config: Config) -> None:
+    """Work out the solution line of every puzzle that lacks one, old or new."""
+    puzzles = db.puzzles_without_line(conn)
+    if not puzzles:
+        return
+    extended = 0
+    for number, puzzle in enumerate(puzzles, start=1):
+        print(f"\rExtending puzzle {number}/{len(puzzles)}...", end="", flush=True)
+        line = solution_line(puzzle["fen"], puzzle["best_move"], engine, config)
+        db.save_line(conn, puzzle["id"], line)
+        extended += len(line) > 1
+    print(f"\n{extended} of {len(puzzles)} puzzles continue for more than one move.")
 
 
 def cmd_stats(config: Config, args: argparse.Namespace) -> None:

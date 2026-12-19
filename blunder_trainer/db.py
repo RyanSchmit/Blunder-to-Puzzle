@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS puzzles (
   fen             TEXT NOT NULL,     -- position BEFORE my bad move (me to move)
   played_move     TEXT NOT NULL,     -- my move, UCI
   best_move       TEXT NOT NULL,     -- engine's move, UCI
-  solution_line   TEXT,              -- space-separated UCI moves (Phase 5 multi-move)
+  solution_line   TEXT,              -- UCI moves: mine, reply, mine, ...; NULL until worked out
   win_before      REAL,              -- my win% before the move
   win_after       REAL,              -- my win% after my move
   severity        TEXT,              -- 'mistake' | 'blunder'
@@ -147,6 +147,21 @@ def finish_game(conn: sqlite3.Connection, game_id: str, puzzles: list[dict]) -> 
                 new += 1
         conn.execute("UPDATE games SET analyzed = 1 WHERE id = ?", (game_id,))
     return new
+
+
+def puzzles_without_line(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return the puzzles whose solution line has not been worked out yet."""
+    return conn.execute(
+        "SELECT id, fen, best_move FROM puzzles WHERE solution_line IS NULL ORDER BY id"
+    ).fetchall()
+
+
+def save_line(conn: sqlite3.Connection, puzzle_id: int, line: list[str]) -> None:
+    """Store a puzzle's solution line."""
+    with conn:
+        conn.execute(
+            "UPDATE puzzles SET solution_line = ? WHERE id = ?", (" ".join(line), puzzle_id)
+        )
 
 
 def puzzle_counts(conn: sqlite3.Connection) -> tuple[int, Counter, Counter]:

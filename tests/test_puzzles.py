@@ -1,10 +1,13 @@
-"""Phase 3 tests: quality filters, theme tags and puzzle storage. No engine needed."""
+"""Phase 3 and 5 tests: quality filters, theme tags, solution lines and puzzle storage."""
+
+import shutil
+from pathlib import Path
 
 import chess
 import pytest
 
 from blunder_trainer import db
-from blunder_trainer.analyze import BadMove, Eval, Line
+from blunder_trainer.analyze import BadMove, Eval, Line, open_engine
 from blunder_trainer.cli import main
 from blunder_trainer.config import Config
 from blunder_trainer.puzzles import (
@@ -12,6 +15,7 @@ from blunder_trainer.puzzles import (
     capture_gain,
     find_themes,
     has_one_clear_answer,
+    solution_line,
     worth_checking,
 )
 
@@ -122,6 +126,53 @@ def test_find_themes(fen, played, best, mate_after, expected):
     assert find_themes(board, chess.Move.from_uci(played), best, mate_after) == expected
 
 
+# --- Solution lines ---
+
+FORK = "2q3k1/5ppp/8/3N4/8/8/5PPP/6K1 w - - 0 1"  # Ne7+ wins the queen
+
+
+class ScriptedEngine:
+    """Plays the given moves in order. A move marked "?" has a rival that is just as good."""
+
+    def __init__(self, *script):
+        self.script = list(script)
+
+    def top_lines(self, board, count):
+        move = self.script.pop(0)
+        best = line(move.strip("?"), cp=500)
+        others = [m for m in board.legal_moves if m != best.moves[0]]
+        return [best, Line(500 if "?" in move else 0, None, (others[0],))][:count]
+
+
+def test_line_continues_while_i_have_one_good_move(config):
+    engine = ScriptedEngine("g8f8", "e7c8", "f8e8", "g2g3?")
+    assert solution_line(FORK, "d5e7", engine, config) == ["d5e7", "g8f8", "e7c8"]
+
+
+def test_line_stops_after_three_of_my_moves(config):
+    engine = ScriptedEngine("g8f8", "e7c8", "f8e8", "g2g3", "e8d8", "c8b6")
+    line_found = solution_line(FORK, "d5e7", engine, config)
+    assert line_found == ["d5e7", "g8f8", "e7c8", "f8e8", "g2g3"]
+
+
+def test_line_stops_at_checkmate(config):
+    back_rank = "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1"
+    assert solution_line(back_rank, "a1a8", ScriptedEngine(), config) == ["a1a8"]
+
+
+STOCKFISH = shutil.which("stockfish") or shutil.which(
+    str(Path(__file__).parent.parent / "engine" / "stockfish")
+)
+
+
+@pytest.mark.skipif(STOCKFISH is None, reason="Stockfish is not installed")
+def test_stockfish_extends_a_knight_fork(config):
+    settings = {"engine_path": STOCKFISH, "depth": 12, "threads": 1, "hash_mb": 16}
+    with open_engine(Config(**{**vars(config), **settings})) as engine:
+        moves = solution_line(FORK, "d5e7", engine, config)
+    assert moves[0] == "d5e7" and moves[2] == "e7c8"
+
+
 # --- Building, storing and counting ---
 
 FREE_QUEEN = "4k3/8/8/3q4/8/4N3/8/4K3 w - - 0 1"
@@ -177,6 +228,15 @@ def test_saving_twice_keeps_one_puzzle_and_its_progress(conn, config):
     conn.execute("UPDATE srs SET box = 4")
     assert db.finish_game(conn, "g1", puzzles) == 0
     assert [row["box"] for row in conn.execute("SELECT box FROM srs")] == [4]
+
+
+def test_puzzles_wait_for_a_line_only_once(conn, config):
+    add_game(conn)
+    db.finish_game(conn, "g1", make_puzzles(config))
+    (puzzle,) = db.puzzles_without_line(conn)
+    db.save_line(conn, puzzle["id"], ["e3d5", "e8d7", "d5f6"])
+    assert db.puzzles_without_line(conn) == []
+    assert conn.execute("SELECT solution_line FROM puzzles").fetchone()[0] == "e3d5 e8d7 d5f6"
 
 
 def test_cli_stats(conn, config, tmp_path, capsys):

@@ -75,38 +75,58 @@ def create_app(db_path: Path) -> Flask:
 
     @app.post("/api/puzzle/<int:puzzle_id>/attempt")
     def attempt(puzzle_id: int):
+        """Grade one move. The answer stays hidden until the puzzle is over."""
         puzzle = db.get_puzzle(conn(), puzzle_id)
         if puzzle is None:
             return jsonify(error="No such puzzle."), 404
 
         body = request.get_json()
-        move = body.get("move") if isinstance(body, dict) else None
-        if not is_legal(puzzle["fen"], move):
+        if not isinstance(body, dict):
+            body = {}
+        move, step = body.get("move"), body.get("step", 0)
+        # The line alternates my moves and the replies, so my move number `step`
+        # (from 0) is at index 2 * step.
+        line = (puzzle["solution_line"] or puzzle["best_move"]).split()
+        if type(step) is not int or not 0 <= 2 * step < len(line):
+            return jsonify(error="This puzzle has no such step."), 400
+        board = chess.Board(puzzle["fen"])
+        for earlier in line[: 2 * step]:
+            board.push_uci(earlier)
+        if not is_legal(board, move):
             return jsonify(error="That is not a legal move here."), 400
 
-        correct = is_correct(puzzle["fen"], move, puzzle["best_move"])
-        # A retry comes right after seeing the answer, so it says nothing about
-        # whether I know the puzzle. Grade it, but keep it out of my stats.
+        best_move = line[2 * step]
+        correct = is_correct(board, move, best_move)
+        if correct and move == best_move and 2 * step + 1 < len(line):
+            return jsonify(correct=True, done=False, reply=line[2 * step + 1])
+
+        # The puzzle is over, so it now counts as one attempt. A retry comes right
+        # after seeing the answer and says nothing about whether I know the
+        # puzzle, so it stays out of my stats.
         if body.get("retry") is not True:
             now = int(time.time())
             box, due_at = srs.schedule(puzzle["box"], puzzle["due_at"], correct, now)
             db.record_attempt(conn(), puzzle_id, move, correct, now, box, due_at)
         return jsonify(
-            correct=correct, best_move=puzzle["best_move"], played_move=puzzle["played_move"]
+            correct=correct,
+            done=True,
+            best_move=best_move,
+            played_move=puzzle["played_move"],
+            line=line,
         )
 
     return app
 
 
-def is_legal(fen: str, move: object) -> bool:
+def is_legal(board: chess.Board, move: object) -> bool:
     """Check that `move` is a legal UCI move, such as "e2e4" or "e7e8q"."""
-    return move in [legal.uci() for legal in chess.Board(fen).legal_moves]
+    return move in [legal.uci() for legal in board.legal_moves]
 
 
-def is_correct(fen: str, move: str, best_move: str) -> bool:
+def is_correct(board: chess.Board, move: str, best_move: str) -> bool:
     """Accept the engine's move, or any move that gives checkmate at once."""
     if move == best_move:
         return True
-    board = chess.Board(fen)
-    board.push_uci(move)
-    return board.is_checkmate()
+    after = board.copy(stack=False)
+    after.push_uci(move)
+    return after.is_checkmate()
