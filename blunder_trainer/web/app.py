@@ -70,7 +70,7 @@ def create_app(db_path: Path) -> Flask:
             fen=puzzle["fen"],
             my_color=puzzle["my_color"],
             themes=puzzle["themes"].split(","),
-            game_url=puzzle["game_url"],
+            game_url=game_link(puzzle["game_url"], puzzle["ply"]),
         )
 
     @app.post("/api/puzzle/<int:puzzle_id>/attempt")
@@ -116,6 +116,15 @@ def create_app(db_path: Path) -> Flask:
         )
 
     return app
+
+
+def game_link(url: str | None, ply: int) -> str | None:
+    """Link to a chess.com game at the position after `ply` half-moves.
+
+    A puzzle's ply is the position just before my mistake, so stepping forward
+    once on chess.com shows what I played.
+    """
+    return f"{url}?move={ply}" if url else None
 
 
 def is_legal(board: chess.Board, move: object) -> bool:

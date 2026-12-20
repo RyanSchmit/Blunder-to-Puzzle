@@ -52,7 +52,7 @@ def test_puzzle_json_does_not_give_away_the_answer(client, conn):
         "fen": FREE_QUEEN,
         "my_color": "white",
         "themes": ["missed_capture"],
-        "game_url": "https://www.chess.com/game/live/1",
+        "game_url": "https://www.chess.com/game/live/1?move=8",  # opens at the puzzle's ply
     }
     assert b"e3d5" not in client.get(f"/puzzle/{puzzle_id}").data
 
