@@ -69,6 +69,9 @@ After each puzzle, press `n` for the next one or `r` to retry. Retries aren't re
 they don't change my accuracy or schedule. The board library loads from a CDN, so you need
 to be online.
 
+Moves, captures, checks and answers have sounds, generated in the browser by `sounds.js`.
+The button at the top right turns them off, and the browser remembers the choice.
+
 The default port is 5001 because macOS uses 5000 for AirPlay Receiver. Use `--port` to
 change it.
 

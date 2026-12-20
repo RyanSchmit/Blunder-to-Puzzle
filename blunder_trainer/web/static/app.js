@@ -3,6 +3,7 @@
 
 import { Chessground } from "https://cdn.jsdelivr.net/npm/chessground@9.2.1/dist/chessground.min.js";
 import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js";
+import { isMuted, playSound, setMuted, soundFor } from "./sounds.js";
 
 const $ = (id) => document.getElementById(id);
 const page = $("puzzle");
@@ -25,11 +26,11 @@ function legalMoves(chess) {
 
 const squares = (uci) => [uci.slice(0, 2), uci.slice(2, 4)];
 
-// The position after `uci` is played from `fen`, and the move's name, such as "Nf3".
+// The position after `uci` is played from `fen`, with the move's name ("Nf3") and sound.
 function play(fen, uci) {
   const chess = new Chess(fen);
-  const { san } = chess.move(uci);
-  return { fen: chess.fen(), lastMove: squares(uci), san };
+  const move = chess.move(uci);
+  return { fen: chess.fen(), lastMove: squares(uci), san: move.san, sound: soundFor(move) };
 }
 
 // "Nc7+ Kd8 Nxa8"
@@ -97,6 +98,7 @@ async function onMove(from, to) {
   const move = from + to + (promotes ? await choosePromotion() : "");
   const mine = play(position.fen, move);
   show(mine); // also draws the new piece, and clears pawns taken en passant
+  playSound(mine.sound);
 
   let result;
   try {
@@ -121,12 +123,14 @@ async function onMove(from, to) {
     position = play(mine.fen, result.reply);
     step += 1;
     myTurn();
+    playSound(position.sound);
     say("Keep going", `They replied ${position.san}. What now?`);
   }
 }
 
 async function finish(move, mine, { correct, best_move: best, played_move: played, line }) {
   $("board").classList.add(correct ? "right" : "wrong");
+  playSound(correct ? "correct" : "wrong", 0.2); // let the move's own sound finish
   const repeated = step === 0 && move === played;
   if (correct) {
     say("Correct!", step ? "You found the whole line." : `${mine.san} is the move.`);
@@ -142,7 +146,9 @@ async function finish(move, mine, { correct, best_move: best, played_move: playe
     show(position);
     await pause(400);
     if (round !== shown) return;
-    show(play(position.fen, best));
+    const answer = play(position.fen, best);
+    show(answer);
+    playSound(answer.sound);
     const arrow = (uci, brush) => ({ orig: squares(uci)[0], dest: squares(uci)[1], brush });
     const arrows = [arrow(best, "green")];
     // My game move belongs to the first position, so don't draw it on a later one.
@@ -177,6 +183,16 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "r") retry();
 });
 $("retry").addEventListener("click", retry);
+
+function labelSoundButton() {
+  $("sound").textContent = isMuted() ? "Sound off" : "Sound on";
+}
+$("sound").addEventListener("click", () => {
+  setMuted(!isMuted());
+  labelSoundButton();
+  playSound("move"); // silent if I just turned sound off
+});
+labelSoundButton();
 
 async function start() {
   const response = await fetch(page.dataset.api);

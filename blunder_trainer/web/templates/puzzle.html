@@ -9,6 +9,8 @@
   <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
 {% endblock %}
 
+{% block tools %}<button class="plain" id="sound"></button>{% endblock %}
+
 {% block main %}
 <div class="puzzle" id="puzzle"
      data-api="{{ url_for('puzzle_json', puzzle_id=puzzle_id) }}" data-next="{{ next_url }}">

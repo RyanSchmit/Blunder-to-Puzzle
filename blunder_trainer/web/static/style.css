@@ -20,6 +20,8 @@ body {
 }
 
 header, main { max-width: 62rem; margin: 0 auto; padding: 1rem 1.25rem; }
+header { display: flex; justify-content: space-between; align-items: center; }
+header button { padding: 0.25rem 0.75rem; font-size: 0.9rem; }
 header a { color: inherit; font-weight: 600; text-decoration: none; }
 a { color: var(--accent); }
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0.5rem 0; }
