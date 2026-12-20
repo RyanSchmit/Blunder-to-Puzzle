@@ -45,7 +45,10 @@ function say(title, text = "") {
 
 // Draw a position. Chessground animates the change.
 function show({ fen, lastMove }) {
-  board.set({ fen, lastMove, check: new Chess(fen).inCheck() });
+  const chess = new Chess(fen);
+  // `check: true` marks the king of whichever side is `turnColor`, so set both together.
+  const turnColor = chess.turn() === "w" ? "white" : "black";
+  board.set({ fen, lastMove, turnColor, check: chess.inCheck() });
 }
 
 // Show the current position and let me move.
@@ -53,10 +56,7 @@ function myTurn() {
   show(position);
   const color = puzzle.my_color;
   const dests = legalMoves(new Chess(position.fen));
-  board.set({
-    turnColor: color,
-    movable: { free: false, color, dests, events: { after: onMove } },
-  });
+  board.set({ movable: { free: false, color, dests, events: { after: onMove } } });
 }
 
 function choosePromotion() {
