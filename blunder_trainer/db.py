@@ -175,10 +175,10 @@ def puzzle_counts(conn: sqlite3.Connection) -> tuple[int, Counter, Counter]:
 
 
 def get_puzzle(conn: sqlite3.Connection, puzzle_id: int) -> sqlite3.Row | None:
-    """Return a puzzle with its game's url and my color, plus its schedule."""
+    """Return a puzzle with its schedule and its game's url, PGN and my color."""
     return conn.execute(
         """
-        SELECT puzzles.*, games.url AS game_url, games.my_color, srs.box, srs.due_at
+        SELECT puzzles.*, games.url AS game_url, games.pgn, games.my_color, srs.box, srs.due_at
         FROM puzzles
         JOIN games ON games.id = puzzles.game_id
         JOIN srs ON srs.puzzle_id = puzzles.id

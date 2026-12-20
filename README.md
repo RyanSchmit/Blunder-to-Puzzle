@@ -61,9 +61,10 @@ This shows the number of puzzles, per theme and per time class.
 python -m blunder_trainer serve
 ```
 
-Then open <http://localhost:5001> and press "Start training". Drag a piece, or click it and
-then its target square. If the puzzle continues, the opponent's reply plays by itself and it
-is my turn again.
+Then open <http://localhost:5001> and press "Start training". Each puzzle opens with the
+opponent's last move, highlighted in yellow. Drag a piece, or click it and then its target
+square. If the puzzle continues, the opponent's reply plays by itself and it is my turn
+again.
 
 After each puzzle, press `n` for the next one or `r` to retry. Retries aren't recorded, so
 they don't change my accuracy or schedule. The board library loads from a CDN, so you need

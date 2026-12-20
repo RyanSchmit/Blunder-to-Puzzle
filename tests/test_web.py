@@ -6,7 +6,7 @@ import chess
 import pytest
 
 from blunder_trainer import db
-from blunder_trainer.web.app import create_app, is_correct
+from blunder_trainer.web.app import create_app, is_correct, previous_move
 
 FREE_QUEEN = "4k3/8/8/3q4/8/4N3/8/4K3 w - - 0 1"
 
@@ -51,6 +51,7 @@ def test_puzzle_json_does_not_give_away_the_answer(client, conn):
     assert client.get(f"/api/puzzle/{puzzle_id}").json == {
         "fen": FREE_QUEEN,
         "my_color": "white",
+        "previous": None,  # the test game has no moves
         "themes": ["missed_capture"],
         "game_url": "https://www.chess.com/game/live/1?move=8",  # opens at the puzzle's ply
     }
@@ -139,6 +140,13 @@ def test_unknown_puzzles_are_404(client):
     assert client.get("/puzzle/99").status_code == 404
     assert client.get("/api/puzzle/99").status_code == 404
     assert client.post("/api/puzzle/99/attempt", json={"move": "e2e4"}).status_code == 404
+
+
+def test_previous_move_is_the_opponents():
+    pgn = "1. e4 e5 2. Nf3 *"
+    after_e4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    assert previous_move(pgn, 2) == {"fen": after_e4, "move": "e7e5"}
+    assert previous_move(pgn, 0) is None  # nothing came before the first move
 
 
 def test_any_checkmate_counts_as_correct():

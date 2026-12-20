@@ -60,6 +60,7 @@ th { color: var(--muted); font-weight: 500; }
 /* chessground offsets the file letters by a fixed 24px, too far on a small board. */
 #board coords.files { left: 0; }
 #board coords.files coord { padding-right: 3px; text-align: right; }
+#board square.last-move { background-color: rgb(255 255 51 / 50%); }
 #board.right { animation: flash-right 0.9s; }
 #board.wrong { animation: flash-wrong 0.9s; }
 @keyframes flash-right { 25% { box-shadow: 0 0 0 10px var(--right); } }

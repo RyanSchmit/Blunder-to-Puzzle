@@ -73,12 +73,20 @@ function choosePromotion() {
   });
 }
 
-// Set up the puzzle from its first move.
-function begin(message) {
+// Set up the puzzle: play the opponent's last move, then let me answer it.
+async function begin(message) {
   step = 0;
   position = { fen: puzzle.fen, lastMove: undefined };
-  myTurn();
   say(`Find the best move for ${puzzle.my_color === "white" ? "White" : "Black"}`, message);
+  if (puzzle.previous) {
+    const { fen, move } = puzzle.previous;
+    show({ fen, lastMove: undefined });
+    await pause(500);
+    const theirs = play(fen, move);
+    position.lastMove = theirs.lastMove;
+    playSound(theirs.sound);
+  }
+  myTurn();
 }
 
 // Start the same puzzle over. The server doesn't record retries.
@@ -199,11 +207,13 @@ async function start() {
   if (!response.ok) throw new Error(response.status);
   puzzle = await response.json();
   board = Chessground($("board"), {
-    fen: puzzle.fen, // set now, so pieces don't slide in from the starting position
+    // Set now, so pieces don't slide in from the starting position.
+    fen: puzzle.previous?.fen ?? puzzle.fen,
     orientation: puzzle.my_color,
+    movable: { free: false, color: undefined }, // not my turn until `myTurn`
     premovable: { enabled: false },
   });
-  begin();
+  await begin();
 }
 
 start().catch(() => say("Could not load this puzzle", "Reload the page to try again."));

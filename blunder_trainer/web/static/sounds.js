@@ -89,9 +89,11 @@ export const isMuted = () => localStorage.getItem(MUTED) === "1";
 export const setMuted = (muted) => localStorage.setItem(MUTED, muted ? "1" : "0");
 
 // Play a sound now, or `delay` seconds from now.
-export function playSound(name, delay = 0) {
+export async function playSound(name, delay = 0) {
   if (isMuted()) return;
   context ??= new AudioContext();
-  context.resume();
+  const asked = performance.now();
+  await context.resume(); // waits for my first click if the browser is blocking audio
+  if (performance.now() - asked > 300) return; // too late to match what's on the board
   SOUNDS[name](context, context.destination, context.currentTime + delay);
 }

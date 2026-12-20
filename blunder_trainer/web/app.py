@@ -9,6 +9,7 @@ import chess
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, url_for
 
 from .. import db, srs
+from ..analyze import game_positions
 
 
 def create_app(db_path: Path) -> Flask:
@@ -69,6 +70,7 @@ def create_app(db_path: Path) -> Flask:
         return jsonify(
             fen=puzzle["fen"],
             my_color=puzzle["my_color"],
+            previous=previous_move(puzzle["pgn"], puzzle["ply"]),
             themes=puzzle["themes"].split(","),
             game_url=game_link(puzzle["game_url"], puzzle["ply"]),
         )
@@ -116,6 +118,18 @@ def create_app(db_path: Path) -> Flask:
         )
 
     return app
+
+
+def previous_move(pgn: str, ply: int) -> dict | None:
+    """Return the opponent's move that led to the position after `ply` half-moves.
+
+    It comes with the position before it, so the page can play it on the board.
+    There is none if the puzzle is the first position of the game.
+    """
+    positions = game_positions(pgn)
+    if not 0 < ply < len(positions):
+        return None
+    return {"fen": positions[ply - 1].fen(), "move": positions[ply].peek().uci()}
 
 
 def game_link(url: str | None, ply: int) -> str | None:
