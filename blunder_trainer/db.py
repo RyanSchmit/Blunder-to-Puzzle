@@ -175,34 +175,59 @@ def puzzle_counts(conn: sqlite3.Connection) -> tuple[int, Counter, Counter]:
 
 
 def get_puzzle(conn: sqlite3.Connection, puzzle_id: int) -> sqlite3.Row | None:
-    """Return a puzzle with its schedule and its game's url, PGN and my color."""
+    """Return a puzzle with its schedule and its game's url, PGN and my color.
+
+    `mate` is the forced mate that the best move starts (+ White mates, - Black
+    mates), or NULL.
+    """
     return conn.execute(
         """
-        SELECT puzzles.*, games.url AS game_url, games.pgn, games.my_color, srs.box, srs.due_at
+        SELECT puzzles.*, games.url AS game_url, games.pgn, games.my_color, srs.box, srs.due_at,
+               evals.mate
         FROM puzzles
         JOIN games ON games.id = puzzles.game_id
         JOIN srs ON srs.puzzle_id = puzzles.id
+        LEFT JOIN evals ON evals.game_id = puzzles.game_id AND evals.ply = puzzles.ply
+                       AND evals.best_move = puzzles.best_move
         WHERE puzzles.id = ?
         """,
         (puzzle_id,),
     ).fetchone()
 
 
-def next_due_puzzle(conn: sqlite3.Connection, now: int) -> int | None:
-    """Return the id of the puzzle that has been due longest, or None if none is due."""
+# True for puzzles tagged :theme, or for every puzzle if :theme is NULL. The commas
+# make it match whole tags only.
+HAS_THEME = "(:theme IS NULL OR instr(',' || puzzles.themes || ',', ',' || :theme || ',') > 0)"
+
+
+def next_due_puzzle(conn: sqlite3.Connection, now: int, theme: str | None = None) -> int | None:
+    """Return the id of the puzzle that has been due longest, or None if none is due.
+
+    With a `theme`, only puzzles with that tag are considered.
+    """
     row = conn.execute(
-        "SELECT puzzle_id FROM srs WHERE due_at <= ? ORDER BY due_at, RANDOM() LIMIT 1", (now,)
+        f"""
+        SELECT puzzle_id FROM srs JOIN puzzles ON puzzles.id = srs.puzzle_id
+        WHERE due_at <= :now AND {HAS_THEME}
+        ORDER BY due_at, RANDOM() LIMIT 1
+        """,
+        {"now": now, "theme": theme},
     ).fetchone()
     return row["puzzle_id"] if row else None
 
 
-def next_practice_puzzle(conn: sqlite3.Connection) -> int | None:
-    """Return the puzzle I have gone longest without trying, whether or not it is due."""
+def next_practice_puzzle(conn: sqlite3.Connection, theme: str | None = None) -> int | None:
+    """Return the puzzle I have gone longest without trying, whether or not it is due.
+
+    With a `theme`, only puzzles with that tag are considered.
+    """
     row = conn.execute(
-        """
+        f"""
         SELECT puzzles.id FROM puzzles LEFT JOIN attempts ON attempts.puzzle_id = puzzles.id
+        WHERE {HAS_THEME}
         GROUP BY puzzles.id ORDER BY MAX(attempts.id) LIMIT 1
-        """
+        """,
+        {"theme": theme},
     ).fetchone()
     return row["id"] if row else None
 
@@ -232,6 +257,15 @@ def training_stats(conn: sqlite3.Connection, now: int) -> dict:
     due, total, next_due = conn.execute(
         "SELECT COALESCE(SUM(due_at <= ?), 0), COUNT(*), MIN(due_at) FROM srs", (now,)
     ).fetchone()
+    puzzles = conn.execute(
+        "SELECT themes, due_at <= ? AS due FROM puzzles JOIN srs ON srs.puzzle_id = puzzles.id",
+        (now,),
+    ).fetchall()
+    in_theme, due_in_theme = Counter(), Counter()
+    for row in puzzles:
+        for theme in row["themes"].split(","):
+            in_theme[theme] += 1
+            due_in_theme[theme] += row["due"]
     attempts = conn.execute(
         """
         SELECT puzzle_id, correct, themes
@@ -250,5 +284,14 @@ def training_stats(conn: sqlite3.Connection, now: int) -> dict:
         "solved": len({row["puzzle_id"] for row in attempts if row["correct"]}),
         "attempts": len(attempts),
         "correct": sum(row["correct"] for row in attempts),
-        "themes": [(theme, right[theme], count) for theme, count in tried.most_common()],
+        "themes": [
+            {
+                "tag": theme,
+                "total": count,
+                "due": due_in_theme[theme],
+                "right": right[theme],
+                "tried": tried[theme],
+            }
+            for theme, count in in_theme.most_common()
+        ],
     }

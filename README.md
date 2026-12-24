@@ -66,6 +66,14 @@ opponent's last move, highlighted in yellow. Drag a piece, or click it and then 
 square. If the puzzle continues, the opponent's reply plays by itself and it is my turn
 again.
 
+To work on one kind of mistake, pick a category under "Play by category" on the dashboard,
+such as "Missed mate". Due puzzles in it come first, then the rest, and "Next puzzle" stays
+in that category. The categories are the theme tags that `analyze` gives each puzzle; a
+puzzle with several tags appears in each of them.
+
+"Missed mate" covers a forced mate of any length. These puzzles go on until checkmate, and
+any move that keeps the mate forced is accepted. Stockfish checks that as I play. The review shows how many moves the mate takes, and warns when the 50-move rule is close.
+
 After each puzzle, press `n` for the next one or `r` to retry. Retries aren't recorded, so
 they don't change my accuracy or schedule. The board library loads from a CDN, so you need
 to be online.
@@ -123,6 +131,9 @@ Design choices:
 - **Multi-move puzzles:** a line goes on while my next move is also the only good one, by
   the same 15-point rule, so I am never marked wrong for a move that is just as good. The
   server sends one reply at a time, and the whole line counts as a single attempt.
+- **Mates are played out:** late in a mating attack there is often more than one good move, so
+  the stored line would stop early. The server asks Stockfish about each move instead. If
+  Stockfish can't start, the puzzle falls back to its stored line.
 - **Spaced repetition:** a correct answer moves a puzzle up a box (next seen after 1, 3, 7,
   then 21 days), and a miss sends it back to box 1 (10 minutes). Extra practice on a puzzle
   that isn't due can't move it up, but a miss still counts.

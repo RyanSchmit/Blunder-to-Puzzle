@@ -18,19 +18,19 @@
     </div>
   </dl>
 
-  {% if stats.themes %}
-  <h2>Accuracy by theme</h2>
+  <h2>Play by category</h2>
+  <p class="hint">Due puzzles come first, then the ones you haven't tried for longest.</p>
   <table>
-    <thead><tr><th>Theme</th><th>Right</th><th>Tried</th><th>Accuracy</th></tr></thead>
+    <thead><tr><th>Category</th><th>Puzzles</th><th>Due</th><th>Tried</th><th>Accuracy</th></tr></thead>
     <tbody>
-    {% for theme, right, tried in stats.themes %}
+    {% for theme in stats.themes %}
       <tr>
-        <td>{{ theme | theme }}</td><td>{{ right }}</td><td>{{ tried }}</td>
-        <td>{{ percent(right, tried) }}</td>
+        <td><a href="{{ url_for('next_puzzle', theme=theme.tag) }}">{{ theme.tag | theme }}</a></td>
+        <td>{{ theme.total }}</td><td>{{ theme.due }}</td><td>{{ theme.tried }}</td>
+        <td>{% if theme.tried %}{{ percent(theme.right, theme.tried) }}{% else %}–{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% endif %}
 {% endif %}
 {% endblock %}

@@ -13,6 +13,7 @@ let puzzle;
 let board;
 let position; // { fen, lastMove }: where I am in the puzzle, with me to move
 let step = 0; // how many of my moves I have already found
+let earlier = []; // those moves and the replies to them, in order
 let round = 0; // goes up with each retry; 0 is the attempt that counts
 
 // Every legal move as { e2: ["e3", "e4"], ... }, the format chessground wants.
@@ -76,6 +77,7 @@ function choosePromotion() {
 // Set up the puzzle: play the opponent's last move, then let me answer it.
 async function begin(message) {
   step = 0;
+  earlier = [];
   position = { fen: puzzle.fen, lastMove: undefined };
   say(`Find the best move for ${puzzle.my_color === "white" ? "White" : "Black"}`, message);
   if (puzzle.previous) {
@@ -113,7 +115,7 @@ async function onMove(from, to) {
     const response = await fetch(`${page.dataset.api}/attempt`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ move, step, retry: round > 0 }),
+      body: JSON.stringify({ move, step, earlier, retry: round > 0 }),
     });
     if (!response.ok) throw new Error(response.status);
     result = await response.json();
@@ -130,22 +132,24 @@ async function onMove(from, to) {
     await pause(600);
     position = play(mine.fen, result.reply);
     step += 1;
+    earlier.push(move, result.reply);
     myTurn();
     playSound(position.sound);
     say("Keep going", `They replied ${position.san}. What now?`);
   }
 }
 
-async function finish(move, mine, { correct, best_move: best, played_move: played, line }) {
+async function finish(move, mine, { correct, best_move: best, played_move: played, line, mate_in: mateIn }) {
   $("board").classList.add(correct ? "right" : "wrong");
   playSound(correct ? "correct" : "wrong", 0.2); // let the move's own sound finish
   const repeated = step === 0 && move === played;
   if (correct) {
-    say("Correct!", step ? "You found the whole line." : `${mine.san} is the move.`);
+    const mated = new Chess(mine.fen).isCheckmate();
+    say(mated ? "Checkmate!" : "Correct!", step ? "You found the whole line." : `${mine.san} is the move.`);
   } else {
     say("Not quite", `You tried ${mine.san}.${repeated ? " That is what you played in the game, too." : ""}`);
   }
-  showReview(line, played);
+  showReview(line, played, mateIn, correct);
 
   if (!correct) {
     const shown = round;
@@ -162,15 +166,41 @@ async function finish(move, mine, { correct, best_move: best, played_move: playe
     // My game move belongs to the first position, so don't draw it on a later one.
     if (step === 0) arrows.unshift(arrow(played, "red"));
     board.setAutoShapes(arrows);
+    if (mateIn) await playOut(answer.fen, line.slice(2 * step + 1), shown);
   }
 }
 
-function showReview(line, played) {
+// Show the rest of a forced mate, up to checkmate.
+async function playOut(fen, moves, shown) {
+  for (const uci of moves) {
+    await pause(1100);
+    if (round !== shown) return;
+    board.setAutoShapes([]);
+    const next = play(fen, uci);
+    show(next);
+    playSound(next.sound);
+    fen = next.fen;
+  }
+}
+
+// A warning when the 50-move rule is close, since it can decide which mates are fast enough.
+function fiftyMoveNote(best) {
+  const clock = (fen) => Number(fen.split(" ")[4]); // half-moves since a capture or pawn move
+  const used = clock(puzzle.fen);
+  if (used < 60 || clock(play(puzzle.fen, best).fen) === 0) return "";
+  const left = Math.ceil((100 - used) / 2);
+  return `The 50-move rule matters here: without a capture or pawn move, you have ${left} moves left to mate.`;
+}
+
+function showReview(line, played, mateIn, correct) {
   $("moves").replaceChildren(); // clear the rows from before a retry
+  // There can be several ways to mate, so mine isn't always the engine's.
+  const lineLabel = line.length === 1 ? "Best move" : mateIn && correct ? "Your line" : "Best line";
   const rows = [
-    [line.length > 1 ? "Best line" : "Best move", lineName(line), "best"],
+    [lineLabel, lineName(line), "best"],
     ["In the game", play(puzzle.fen, played).san, "played"],
   ];
+  if (mateIn) rows.splice(1, 0, ["Forced mate", `in ${mateIn} ${mateIn === 1 ? "move" : "moves"}`, "best"]);
   for (const [label, text, name] of rows) {
     const term = document.createElement("dt");
     const value = document.createElement("dd");
@@ -179,6 +209,8 @@ function showReview(line, played) {
     value.className = name;
     $("moves").append(term, value);
   }
+  $("fifty").textContent = mateIn ? fiftyMoveNote(line[0]) : "";
+  $("fifty").hidden = !$("fifty").textContent;
   $("themes").textContent = puzzle.themes.map((t) => t.replaceAll("_", " ")).join(" · ");
   if (puzzle.game_url) $("game").href = puzzle.game_url;
   else $("game").hidden = true;

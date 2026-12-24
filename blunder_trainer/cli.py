@@ -107,7 +107,7 @@ def cmd_stats(config: Config, args: argparse.Namespace) -> None:
 def cmd_serve(config: Config, args: argparse.Namespace) -> None:
     """Run the web app on this computer only, until Ctrl-C."""
     print(f"Open http://localhost:{args.port} to train. Press Ctrl-C to stop.", flush=True)
-    create_app(config.db_path).run(host="127.0.0.1", port=args.port)
+    create_app(config.db_path, lambda: open_engine(config)).run(host="127.0.0.1", port=args.port)
 
 
 def positive_int(text: str) -> int:

@@ -65,7 +65,7 @@ th { color: var(--muted); font-weight: 500; }
 #board.wrong { animation: flash-wrong 0.9s; }
 @keyframes flash-right { 25% { box-shadow: 0 0 0 10px var(--right); } }
 @keyframes flash-wrong { 25% { box-shadow: 0 0 0 10px var(--wrong); } }
-#message, #themes { color: var(--muted); }
+#message, #themes, .hint { color: var(--muted); }
 #promotion, .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 #moves { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; }
 #moves dd { margin: 0; font-weight: 600; }
